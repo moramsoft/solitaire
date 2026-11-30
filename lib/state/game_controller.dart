@@ -8,6 +8,7 @@ import '../services/analytics_service.dart';
 import '../services/audio_service.dart';
 import '../services/monetization_service.dart';
 import '../services/persistence_service.dart';
+import '../services/review_service.dart';
 import 'quest_controller.dart';
 import 'settings_controller.dart';
 import 'stats_controller.dart';
@@ -47,7 +48,10 @@ class GameController extends ChangeNotifier {
     required this._analytics,
     required this._monetization,
     this.quests,
-  });
+    this.review = const NoopReviewService(),
+    this.reviewPromptDelay = const Duration(milliseconds: 1200),
+    DateTime Function()? clock,
+  }) : _clock = clock ?? DateTime.now;
 
   final PersistenceService _persistence;
   final SettingsController _settings;
@@ -56,6 +60,10 @@ class GameController extends ChangeNotifier {
   final AnalyticsService _analytics;
   final MonetizationService _monetization;
   final QuestController? quests;
+  final ReviewService review;
+  final Duration reviewPromptDelay;
+  final DateTime Function() _clock;
+  bool _isDisposed = false;
 
   final math.Random _seedRng = math.Random();
 
@@ -834,6 +842,29 @@ class GameController extends ChangeNotifier {
       'deal_type': current.dealType.name,
       'draw_mode': current.drawMode.name,
     });
+
+    final now = _clock();
+    final shouldPrompt = ReviewPromptPolicy.shouldRequestReview(
+      gamesWon: _stats.stats.gamesWon,
+      currentStreak: _stats.stats.currentStreak,
+      isDaily: current.dealType == DealType.daily,
+      reviewPromptCount: _settings.settings.reviewPromptCount,
+      lastReviewPromptEpochMs: _settings.settings.lastReviewPromptEpochMs,
+      now: now,
+    );
+    if (shouldPrompt) {
+      if (reviewPromptDelay > Duration.zero) {
+        await Future<void>.delayed(reviewPromptDelay);
+      }
+      if (_isDisposed || _state == null || !_state!.isWon) return;
+      await _settings.recordReviewPrompted(_clock());
+      await review.requestInAppReview();
+      _analytics.logEvent('in_app_review_requested', <String, Object?>{
+        'games_won': _stats.stats.gamesWon,
+        'streak': _stats.stats.currentStreak,
+        'prompt_count': _settings.settings.reviewPromptCount,
+      });
+    }
   }
 
   void _ensureClockRunningIfNeeded() {
@@ -869,6 +900,7 @@ class GameController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _isDisposed = true;
     _clockTimer?.cancel();
     _autoCompleteTimer?.cancel();
     _saveDebounceTimer?.cancel();

@@ -21,6 +21,8 @@ class AppSettings {
     this.bgmVolume = 0.0,
     this.tutorialCompleted = false,
     this.tutorialPromptDismissed = false,
+    this.reviewPromptCount = 0,
+    this.lastReviewPromptEpochMs,
   });
 
   final DrawMode drawMode;
@@ -36,6 +38,8 @@ class AppSettings {
   final double bgmVolume;
   final bool tutorialCompleted;
   final bool tutorialPromptDismissed;
+  final int reviewPromptCount;
+  final int? lastReviewPromptEpochMs;
 
   AppSettings copyWith({
     DrawMode? drawMode,
@@ -51,6 +55,8 @@ class AppSettings {
     double? bgmVolume,
     bool? tutorialCompleted,
     bool? tutorialPromptDismissed,
+    int? reviewPromptCount,
+    int? lastReviewPromptEpochMs,
   }) {
     return AppSettings(
       drawMode: drawMode ?? this.drawMode,
@@ -67,6 +73,9 @@ class AppSettings {
       tutorialCompleted: tutorialCompleted ?? this.tutorialCompleted,
       tutorialPromptDismissed:
           tutorialPromptDismissed ?? this.tutorialPromptDismissed,
+      reviewPromptCount: reviewPromptCount ?? this.reviewPromptCount,
+      lastReviewPromptEpochMs:
+          lastReviewPromptEpochMs ?? this.lastReviewPromptEpochMs,
     );
   }
 
@@ -85,6 +94,9 @@ class AppSettings {
       'bgmVolume': bgmVolume,
       'tutorialCompleted': tutorialCompleted,
       'tutorialPromptDismissed': tutorialPromptDismissed,
+      'reviewPromptCount': reviewPromptCount,
+      if (lastReviewPromptEpochMs != null)
+        'lastReviewPromptEpochMs': lastReviewPromptEpochMs,
     };
   }
 
@@ -124,6 +136,8 @@ class AppSettings {
       tutorialCompleted: json['tutorialCompleted'] as bool? ?? false,
       tutorialPromptDismissed:
           json['tutorialPromptDismissed'] as bool? ?? false,
+      reviewPromptCount: json['reviewPromptCount'] as int? ?? 0,
+      lastReviewPromptEpochMs: json['lastReviewPromptEpochMs'] as int?,
     );
   }
 }
@@ -209,4 +223,11 @@ class SettingsController extends ChangeNotifier {
 
   Future<void> setTutorialPromptDismissed(bool dismissed) =>
       updateSettings(_settings.copyWith(tutorialPromptDismissed: dismissed));
+
+  Future<void> recordReviewPrompted(DateTime now) => updateSettings(
+        _settings.copyWith(
+          reviewPromptCount: _settings.reviewPromptCount + 1,
+          lastReviewPromptEpochMs: now.millisecondsSinceEpoch,
+        ),
+      );
 }

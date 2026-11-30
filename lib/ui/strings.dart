@@ -68,4 +68,14 @@ class AppStrings {
   static const String statsTitle = 'Statistics';
   static const String questsLabel = 'Quests';
   static const String resetStatsButton = 'Reset Statistics';
+
+  // Support & Feedback
+  static const String supportSection = 'Support';
+  static const String sendFeedbackLabel = 'Send Feedback';
+  static const String feedbackTitle = 'Send Feedback';
+  static const String feedbackBody =
+      'Have a suggestion, question, or issue? We read every message and appreciate hearing from you.';
+  static const String emailSupportButton = 'Email Support';
+  static const String copyEmailButton = 'Copy Email';
+  static const String supportEmail = 'support@moramsoft.com';
 }

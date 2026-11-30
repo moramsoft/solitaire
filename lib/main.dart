@@ -5,6 +5,7 @@ import 'services/analytics_service.dart';
 import 'services/audio_service.dart';
 import 'services/monetization_service.dart';
 import 'services/persistence_service.dart';
+import 'services/review_service.dart';
 import 'state/game_controller.dart';
 import 'state/quest_controller.dart';
 import 'state/settings_controller.dart';
@@ -20,6 +21,7 @@ Future<void> main() async {
   final audio = AssetAudioService();
   final analytics = DebugAnalyticsService();
   const monetization = BetaFreeMonetizationService();
+  const review = StoreReviewService();
 
   final settingsController = SettingsController(
     persistence: persistence,
@@ -35,6 +37,7 @@ Future<void> main() async {
     analytics: analytics,
     monetization: monetization,
     quests: questController,
+    review: review,
   );
 
   await settingsController.initialize();

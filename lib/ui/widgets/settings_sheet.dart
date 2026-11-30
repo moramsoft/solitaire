@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:material_ui/material_ui.dart';
 
 import '../../engine/card.dart';
@@ -643,6 +644,33 @@ class SettingsSheet extends StatelessWidget {
                         ],
 
                         const SizedBox(height: 24),
+                        _SectionHeader(
+                          title: AppStrings.supportSection,
+                          theme: theme,
+                        ),
+                        const SizedBox(height: 8),
+                        OutlinedButton.icon(
+                          key: const Key('settings_send_feedback_button'),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 48),
+                          ),
+                          onPressed: () => _showFeedbackDialog(
+                            context,
+                            theme,
+                            s,
+                            gameController,
+                          ),
+                          icon: const Icon(Icons.mail_outline_rounded, size: 18),
+                          label: const FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(
+                              AppStrings.sendFeedbackLabel,
+                              maxLines: 1,
+                            ),
+                          ),
+                        ),
+
+                        const SizedBox(height: 24),
                         Center(
                           child: Text(
                             AppStrings.betaBadge,
@@ -662,6 +690,127 @@ class SettingsSheet extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+
+  Future<void> _showFeedbackDialog(
+    BuildContext context,
+    ClearDeckTheme theme,
+    AppSettings settings,
+    GameController gameController,
+  ) async {
+    String? statusMessage;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          void copyWithStatus(String message) {
+            setDialogState(() {
+              statusMessage = message;
+            });
+            Clipboard.setData(
+              const ClipboardData(text: AppStrings.supportEmail),
+            ).catchError((_) {});
+          }
+
+          return AlertDialog(
+            backgroundColor: theme.sheetSurface,
+            titleTextStyle: TextStyle(
+              color: theme.sheetText,
+              fontFamily: 'Georgia',
+              fontFamilyFallback: const <String>[
+                'Times New Roman',
+                'Noto Serif',
+                'serif',
+              ],
+              fontSize: 22,
+              fontWeight: FontWeight.w500,
+            ),
+            contentTextStyle: TextStyle(
+              color: theme.sheetSecondary,
+              fontSize: 15,
+              height: 1.45,
+            ),
+            title: const Text(AppStrings.feedbackTitle),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  const Text(AppStrings.feedbackBody),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: theme.sheetRaised,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: theme.sheetBorder),
+                    ),
+                    child: Text(
+                      AppStrings.supportEmail,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: theme.sheetText,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  if (statusMessage != null) ...<Widget>[
+                    const SizedBox(height: 10),
+                    Text(
+                      statusMessage!,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: theme.sheetAccent,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () => Navigator.of(dialogContext).pop(),
+                child: const Text('Close'),
+              ),
+              OutlinedButton(
+                key: const Key('feedback_copy_email_button'),
+                onPressed: () =>
+                    copyWithStatus('Copied ${AppStrings.supportEmail}'),
+                child: const Text(AppStrings.copyEmailButton),
+              ),
+              FilledButton(
+                key: const Key('feedback_email_button'),
+                onPressed: () async {
+                  final diagBody =
+                      'App: ${AppStrings.betaBadge}\n'
+                      'Draw: ${settings.drawMode.name}\n'
+                      'Card Size: ${settings.cardScale.name}\n'
+                      'Theme: ${settings.tableTheme.name}\n\n'
+                      'Your message:\n';
+                  final opened = await gameController.review.openFeedbackEmail(
+                    email: AppStrings.supportEmail,
+                    subject: '${AppStrings.betaBadge} Feedback',
+                    body: diagBody,
+                  );
+                  if (!opened && dialogContext.mounted) {
+                    copyWithStatus(
+                      'No email app found — copied ${AppStrings.supportEmail} to clipboard.',
+                    );
+                  }
+                },
+                child: const Text(AppStrings.emailSupportButton),
+              ),
+            ],
+          );
+        },
+      ),
     );
   }
 }
