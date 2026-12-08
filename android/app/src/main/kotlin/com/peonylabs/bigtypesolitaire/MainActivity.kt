@@ -1,4 +1,4 @@
-package com.cleardeck.cleardeck_solitaire
+package com.peonylabs.bigtypesolitaire
 
 import io.flutter.embedding.android.FlutterActivity
 
