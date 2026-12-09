@@ -23,3 +23,16 @@ All release artifacts automatically follow `<applicationId>-v<versionName>+<vers
 ### GitHub Actions CI & Releases
 - `.github/workflows/ci.yml`: Runs `flutter analyze` and `flutter test` on pushes to `main` and pull requests.
 - `.github/workflows/release_android.yml`: Runs `./scripts/build_release.sh` on manual dispatch or `v*` tags using repository secrets (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_PASSWORD`, `ANDROID_KEY_ALIAS`).
+
+## Google Play API Automation
+
+Store listings (copy, icon, feature graphic, and 5 promo screenshots for `en-US` & `ko-KR`) and signed `.aab` uploads are managed via `google.androidpublisher` v3 under `scripts/playstore/`:
+
+```bash
+npm --prefix scripts/playstore install                 # First-time setup
+npm --prefix scripts/playstore run listing:dry         # Validate copy limits & asset files
+npm --prefix scripts/playstore run listing             # Upload text & graphics via API
+npm --prefix scripts/playstore run deploy:internal     # Build + upload AAB to Internal Testing draft
+```
+
+- Resolves service account credentials from `GOOGLE_PLAY_KEY_FILE`, `~/.android/moramsoft-play-service-account.json`, or repo-root `play-service-account.json` (excluded from Git).

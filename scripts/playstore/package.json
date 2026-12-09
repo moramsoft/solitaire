@@ -1,0 +1,18 @@
+{
+  "name": "bigtype-solitaire-playstore-automation",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Google Play Developer Publishing API v3 automation for BigType Solitaire",
+  "scripts": {
+    "listing:dry": "node update-playstore-listing.mjs --dry-run",
+    "listing": "node update-playstore-listing.mjs",
+    "listing:text": "node update-playstore-listing.mjs --text-only",
+    "deploy:internal": "node deploy-playstore.mjs --track=internal --status=draft",
+    "deploy:internal:skip-build": "node deploy-playstore.mjs --track=internal --status=draft --skip-build",
+    "deploy:prod": "node deploy-playstore.mjs --track=production --status=completed"
+  },
+  "dependencies": {
+    "googleapis": "^144.0.0"
+  }
+}
