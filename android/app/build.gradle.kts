@@ -69,3 +69,22 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+val releaseBundleAppId = android.defaultConfig.applicationId ?: "app"
+val releaseBundleVersionName = android.defaultConfig.versionName ?: "0.0.0"
+val releaseBundleVersionCode = android.defaultConfig.versionCode ?: 1
+val releaseBundleDir = layout.buildDirectory.dir("outputs/bundle/release")
+
+tasks.matching { it.name == "bundleRelease" }.configureEach {
+    doLast {
+        val outDir = releaseBundleDir.get().asFile
+        val sourceAab = outDir.resolve("app-release.aab")
+        if (sourceAab.exists()) {
+            val namedAab = outDir.resolve(
+                "$releaseBundleAppId-v$releaseBundleVersionName+$releaseBundleVersionCode.aab"
+            )
+            sourceAab.copyTo(namedAab, overwrite = true)
+            println("Named release AAB: ${namedAab.absolutePath}")
+        }
+    }
+}
