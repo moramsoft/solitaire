@@ -73,18 +73,50 @@ flutter {
 val releaseBundleAppId = android.defaultConfig.applicationId ?: "app"
 val releaseBundleVersionName = android.defaultConfig.versionName ?: "0.0.0"
 val releaseBundleVersionCode = android.defaultConfig.versionCode ?: 1
+val releaseBaseArtifactName =
+    "$releaseBundleAppId-v$releaseBundleVersionName+$releaseBundleVersionCode"
 val releaseBundleDir = layout.buildDirectory.dir("outputs/bundle/release")
+val releaseGradleApkDir = layout.buildDirectory.dir("outputs/apk/release")
 
 tasks.matching { it.name == "bundleRelease" }.configureEach {
     doLast {
         val outDir = releaseBundleDir.get().asFile
+        outDir.listFiles { file ->
+            file.name.startsWith("$releaseBundleAppId-v") && file.name.endsWith(".aab")
+        }?.forEach { it.delete() }
+
         val sourceAab = outDir.resolve("app-release.aab")
         if (sourceAab.exists()) {
-            val namedAab = outDir.resolve(
-                "$releaseBundleAppId-v$releaseBundleVersionName+$releaseBundleVersionCode.aab"
-            )
+            val namedAab = outDir.resolve("$releaseBaseArtifactName.aab")
             sourceAab.copyTo(namedAab, overwrite = true)
             println("Named release AAB: ${namedAab.absolutePath}")
+        }
+    }
+}
+
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    doLast {
+        val outDir = releaseGradleApkDir.get().asFile
+        outDir.listFiles { file ->
+            file.name.startsWith("$releaseBundleAppId-v") && file.name.endsWith(".apk")
+        }?.forEach { it.delete() }
+
+        val fatApk = outDir.resolve("app-release.apk")
+        if (fatApk.exists()) {
+            val namedApk = outDir.resolve("$releaseBaseArtifactName.apk")
+            fatApk.copyTo(namedApk, overwrite = true)
+            println("Named release APK: ${namedApk.absolutePath}")
+        }
+
+        outDir.listFiles { file ->
+            file.name.startsWith("app-") &&
+                file.name.endsWith("-release.apk") &&
+                file.name != "app-release.apk"
+        }?.forEach { splitApk ->
+            val abi = splitApk.name.removePrefix("app-").removeSuffix("-release.apk")
+            val namedSplit = outDir.resolve("$releaseBaseArtifactName-$abi.apk")
+            splitApk.copyTo(namedSplit, overwrite = true)
+            println("Named split release APK: ${namedSplit.absolutePath}")
         }
     }
 }
