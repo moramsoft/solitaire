@@ -311,7 +311,7 @@ def build_slide_01() -> str:
         <div class="bottom-ribbon">
           <span>Large Print</span><span class="dot"></span>
           <span>Draw 1 &amp; 3</span><span class="dot"></span>
-          <span>100% Free</span>
+          <span>No Ads</span>
         </div>
       </div>
     </div>
@@ -401,7 +401,7 @@ def build_slide_02() -> str:
       }}
     </style>
     <div class="slide">
-      {slide_header("4 ILLUSTRATED DECKS", "Classic Royal", "Card Artwork", "Heritage, Botanical, Art Deco & Maritime—all included free.")}
+      {slide_header("4 ILLUSTRATED DECKS", "Classic Royal", "Card Artwork", "Switch between Heritage, Botanical, Art Deco & Maritime styles.")}
       <div class="stage gallery-stage">
         <div class="deck-grid">
           {''.join(tiles_html)}
@@ -643,11 +643,11 @@ def main() -> None:
                 "UNHURRIED SOLITAIRE",
                 "No Rush.",
                 "Play at Your Pace.",
-                "Unlimited Undo, helpful hints, rewind & personal stats.",
+                "Easy Undo, helpful hints, Smart Rewind & personal stats.",
                 RAW_SHOTS / "04_statistics.png",
                 ("Q", "♣", "suit-dark", COURT_DIR / "court_artdeco_queen.png"),
                 ("Q", "♦", "suit-red", COURT_DIR / "court_maritime_queen.png"),
-                ["Unlimited Undo", "Smart Rewind", "Optional Timer"],
+                ["Easy Undo", "Smart Rewind", "Optional Timer"],
             ),
         ),
     ]

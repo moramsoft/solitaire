@@ -38,7 +38,7 @@ CLASSIC KLONDIKE, PLAYED YOUR WAY
 • Draw 1 or Draw 3 modes.
 • Winnable Deals (guaranteed solvable hands) or Classic Random shuffle.
 • Offline Daily Challenge: One solvable deal for every date on the calendar—no internet needed.
-• Gentle Helper Tools: Unlimited Undo, helpful Hints, Auto-Complete when the board is solved, and Smart Rewind if a deal hits a dead end.
+• Gentle Helper Tools: Easy Undo, helpful Hints, Auto-Complete when the board is solved, and Smart Rewind if a deal hits a dead end.
 • Optional Timer: Turn the timer off for unhurried play, or turn it on when you want to track speed.
 
 PURE, PRIVATE & OFFLINE
@@ -86,7 +86,7 @@ BigType Solitaire는 눈이 편안한 큰 글씨와 큰 카드로 여유롭게 �
 • 1장 뽑기(Draw 1) & 3장 뽑기(Draw 3) 지원
 • 풀 수 있는 패(Winnable) 모드와 클래식 랜덤 모드 선택 가능
 • 오프라인 오늘의 도전(Daily Challenge): 인터넷 연결 없이 날짜별 도전 퍼즐 제공
-• 든든한 편의 기능: 무제한 되돌리기(Undo), 힌트(Hint), 자동 완성, 막혔을 때 되감기 지원
+• 든든한 편의 기능: 간편 되돌리기(Undo), 힌트(Hint), 자동 완성, 막혔을 때 되감기 지원
 • 타이머 켜기/끄기: 시간 압박 없이 천천히 플레이 가능
 
 광고 없는 100% 오프라인 플레이
@@ -99,7 +99,7 @@ BigType Solitaire는 눈이 편안한 큰 글씨와 큰 카드로 여유롭게 �
 BigType Solitaire 첫 정식 버전 출시
 • 눈이 편한 큰 글씨/큰 카드 UI 및 4색 덱, 카드 크기 조절 기능
 • 1장/3장 뽑기 및 풀 수 있는 패(Winnable) / 클래식 랜덤 딜 모드
-• 오프라인 오늘의 도전(Daily Challenge), 통계, 퀘스트, 무제한 되돌리기 및 힌트 지원
+• 오프라인 오늘의 도전(Daily Challenge), 통계, 퀘스트, 간편 되돌리기 및 힌트 지원
 ```
 
 ---
