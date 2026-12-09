@@ -77,5 +77,5 @@ class AppStrings {
       'Have a suggestion, question, or issue? We read every message and appreciate hearing from you.';
   static const String emailSupportButton = 'Email Support';
   static const String copyEmailButton = 'Copy Email';
-  static const String supportEmail = 'support@moramsoft.com';
+  static const String supportEmail = 'support@peonylabs.dev';
 }

@@ -3,7 +3,7 @@
 - **Package Name (`applicationId`)**: `com.peonylabs.bigtypesolitaire`
 - **Developer Name**: Peony Labs
 - **Category**: Game → Card (`게임 → 카드`)
-- **Support Email**: `support@moramsoft.com` *(Note: matches `AppStrings.supportEmail` in `lib/ui/strings.dart`)*
+- **Support Email**: `support@peonylabs.dev` *(Note: matches `AppStrings.supportEmail` in `lib/ui/strings.dart`)*
 - **Release Bundle**: `build/app/outputs/bundle/release/app-release.aab` (`versionName: 1.0.0`, `versionCode: 1`)
 - **Privacy Policy HTML**: `docs/privacy_policy.html` *(host via GitHub Pages / your Peony Labs site and paste the public HTTPS URL in Play Console)*
 
