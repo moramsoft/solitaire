@@ -152,6 +152,60 @@ void main() {
   });
 
   testWidgets(
+    'GameScreen animates cards flying back step-by-step during smartRewind',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final deps = await _createBootedApp();
+      addTearDown(() {
+        deps.game.dispose();
+        deps.settings.dispose();
+        deps.stats.dispose();
+      });
+
+      await tester.pumpWidget(
+        ClearDeckApp(
+          gameController: deps.game,
+          settingsController: deps.settings,
+          statsController: deps.stats,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await deps.game.tapStock();
+      await tester.pumpAndSettle();
+      await deps.game.tapStock();
+      await tester.pumpAndSettle();
+      expect(deps.game.state.undoHistory.length, 3);
+
+      bool? rewoundResult;
+      final rewindFuture = deps.game.smartRewind().then((ok) {
+        rewoundResult = ok;
+      });
+
+      // Pump into the flight animation and verify reverse visual event & flight overlay
+      await tester.pump(const Duration(milliseconds: 30));
+      expect(deps.game.lastVisualEvent?.reverseFrom, isNotNull);
+      expect(deps.game.lastVisualEvent?.reverseTo, isNotNull);
+      expect(
+        find.byWidgetPredicate(
+          (w) => w.runtimeType.toString() == '_CardFlightOverlay',
+        ),
+        findsOneWidget,
+      );
+
+      await tester.pumpAndSettle();
+      await rewindFuture;
+
+      expect(rewoundResult, isTrue);
+      expect(deps.game.isRewinding, isFalse);
+      expect(deps.game.state.undoHistory.length, lessThan(3));
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'renders cleanly without overflow on Tablet Landscape (1194x834) and persists moves/audio lifecycle',
     (WidgetTester tester) async {
       await tester.binding.setSurfaceSize(const Size(1194, 834));
@@ -301,6 +355,64 @@ void main() {
       expect(timerWidget.data, isNotNull);
       expect(timerWidget.data, isNot('00:00'));
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'One-Handed Bottom Deck setting moves Stock/Waste/Foundations below Tableau and persists',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final deps = await _createBootedApp();
+      addTearDown(() {
+        deps.game.dispose();
+        deps.settings.dispose();
+        deps.stats.dispose();
+      });
+
+      await tester.pumpWidget(
+        ClearDeckApp(
+          gameController: deps.game,
+          settingsController: deps.settings,
+          statsController: deps.stats,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final pilesFinder = find.byWidgetPredicate(
+        (w) => w.runtimeType.toString() == '_TopPilesRow',
+      );
+      final tableauFinder = find.byWidgetPredicate(
+        (w) => w.runtimeType.toString() == '_TableauColumnWidget',
+      );
+
+      // Default: piles row is above tableau
+      expect(
+        tester.getRect(pilesFinder).bottom,
+        lessThan(tester.getRect(tableauFinder.first).top),
+      );
+
+      // Toggle One-Handed Bottom Deck in Settings
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('One-Handed Bottom Deck'));
+      await tester.pumpAndSettle();
+      expect(deps.settings.settings.bottomPilesLayout, isTrue);
+
+      await tester.tap(find.byTooltip('Close Settings'));
+      await tester.pumpAndSettle();
+
+      // Bottom layout: piles row is below tableau
+      expect(
+        tester.getRect(pilesFinder).top,
+        greaterThan(tester.getRect(tableauFinder.first).top),
+      );
+      expect(tester.takeException(), isNull);
+
+      // Verify JSON round-trip persistence
+      final restored = AppSettings.fromJson(deps.settings.settings.toJson());
+      expect(restored.bottomPilesLayout, isTrue);
     },
   );
 }

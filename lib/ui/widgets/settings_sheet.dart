@@ -154,6 +154,14 @@ class SettingsSheet extends StatelessWidget {
                               onChanged: (v) =>
                                   settingsController.setLeftHanded(v),
                             ),
+                            _SwitchSettingRow(
+                              title: AppStrings.bottomPilesLabel,
+                              subtitle: AppStrings.bottomPilesHint,
+                              value: s.bottomPilesLayout,
+                              theme: theme,
+                              onChanged: (v) =>
+                                  settingsController.setBottomPilesLayout(v),
+                            ),
                           ],
                         ),
 

@@ -8,6 +8,7 @@ import 'package:cleardeck_solitaire/state/quest_controller.dart';
 import 'package:cleardeck_solitaire/state/settings_controller.dart';
 import 'package:cleardeck_solitaire/state/stats_controller.dart';
 import 'package:cleardeck_solitaire/ui/game_screen.dart';
+import 'package:cleardeck_solitaire/ui/strings.dart';
 import 'package:cleardeck_solitaire/ui/widgets/playing_card_widget.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -327,6 +328,87 @@ void main() {
           contains('repeated_mistake_auto_hint'),
         );
         expect(deps.analytics.events, isNot(contains('hint_requested')));
+      },
+    );
+  });
+
+  group('Proactive No Constructive Moves dialog', () {
+    testWidgets(
+      'appears after slight delay with regretful copy when move leads to dead end, and respects Keep Looking & undo',
+      (tester) async {
+        // Board where 10♥ is in col 0 and can move onto J♠ in col 1,
+        // leaving 9♦ in col 0? No, if col 0 has [K♠ (faceDown), 10♥ (faceUp)]? No, moving 10♥ would flip K♠!
+        // Instead: col 0 has [10♥ (faceUp)], col 1 has [5♣ (faceUp)], stock has [2♠ (faceDown)].
+        // Wait: if stock has 1 card [4♦] and waste is empty, drawing 4♦ leaves stock empty, waste=[4♦],
+        // and 4♦ cannot go on 10♥ or 5♣ or foundation -> dead end!
+        final board = BoardSnapshot(
+          stock: const <PlayingCard>[
+            PlayingCard(suit: Suit.diamonds, rank: 7, isFaceUp: false),
+          ],
+          waste: const <PlayingCard>[],
+          foundations:
+              List<List<PlayingCard>>.generate(4, (_) => <PlayingCard>[]),
+          tableau: <List<PlayingCard>>[
+            const <PlayingCard>[
+              PlayingCard(suit: Suit.hearts, rank: 10, isFaceUp: true),
+            ],
+            const <PlayingCard>[
+              PlayingCard(suit: Suit.clubs, rank: 5, isFaceUp: true),
+            ],
+            const <PlayingCard>[],
+            const <PlayingCard>[],
+            const <PlayingCard>[],
+            const <PlayingCard>[],
+            const <PlayingCard>[],
+          ],
+        );
+
+        final deps = await _pumpBoard(tester, board: board);
+
+        // Perform the stock draw that results in no constructive moves.
+        await deps.game.tapStock();
+        await tester.pump();
+
+        // Not shown immediately before the delay elapses.
+        expect(find.byKey(const Key('dead_end_dialog')), findsNothing);
+
+        // Still not shown halfway through the 750ms delay.
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.byKey(const Key('dead_end_dialog')), findsNothing);
+
+        // Appears after the delay with entrance animation and regretful copy.
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('dead_end_dialog')), findsOneWidget);
+        expect(find.text(AppStrings.deadEndEyebrow), findsOneWidget);
+        expect(find.text(AppStrings.deadEndTitle), findsOneWidget);
+        expect(find.text(AppStrings.deadEndBody), findsOneWidget);
+        expect(
+          deps.analytics.events,
+          contains('dead_end_auto_prompted'),
+        );
+
+        // Dismiss via Keep Looking.
+        await tester.tap(find.text(AppStrings.dismissButton));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('dead_end_dialog')), findsNothing);
+
+        // Recycling stock while still in the same dead-end streak should not re-prompt.
+        await deps.game.tapStock();
+        await tester.pump(const Duration(milliseconds: 900));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('dead_end_dialog')), findsNothing);
+
+        // Undo resets dismissal, and if the user undoes before delay elapses, timer is cancelled.
+        await deps.game.undo();
+        await deps.game.undo();
+        await tester.pumpAndSettle();
+        await deps.game.tapStock();
+        await tester.pump(const Duration(milliseconds: 300));
+        await deps.game.undo();
+        await tester.pump(const Duration(milliseconds: 700));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('dead_end_dialog')), findsNothing);
       },
     );
   });

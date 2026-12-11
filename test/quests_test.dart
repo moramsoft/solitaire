@@ -329,6 +329,7 @@ void main() {
         analytics: analytics,
         monetization: monetization,
         quests: quests,
+        enableProactiveDeadEndPrompt: false,
       );
       addTearDown(() {
         game.dispose();

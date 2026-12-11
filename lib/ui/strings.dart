@@ -18,9 +18,10 @@ class AppStrings {
 
   // Gameplay prompts
   static const String autoCompleteLabel = 'Auto-Complete';
+  static const String deadEndEyebrow = 'Tough Break';
   static const String deadEndTitle = 'No Constructive Moves';
   static const String deadEndBody =
-      'This hand has reached a dead end. Rewind to your last solvable move or start fresh.';
+      'Unfortunately, this hand has reached a dead end with no helpful moves left. Rewind to your last solvable move or start fresh.';
   static const String smartRewindButton = 'Rewind to Last Solvable Move';
   static const String replayDealButton = 'Replay Same Deal';
   static const String newDealButton = 'Start New Deal';
@@ -54,6 +55,9 @@ class AppStrings {
   static const String cardSizeLabel = 'Card Size';
   static const String leftHandedLabel = 'Left-Handed Layout';
   static const String leftHandedHint = 'Places draw deck on the right side';
+  static const String bottomPilesLabel = 'One-Handed Bottom Deck';
+  static const String bottomPilesHint =
+      'Places draw deck & foundations at the bottom';
   static const String tableThemeLabel = 'Table theme';
   static const String cardFaceStyleLabel = 'Card face style';
   static const String cardBackStyleLabel = 'Card back';

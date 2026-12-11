@@ -103,6 +103,7 @@ class _BoardGeometry {
   static _BoardGeometry compute(
     BoxConstraints constraints, {
     required double shortestSide,
+    bool bottomPilesLayout = false,
   }) {
     final width = constraints.maxWidth;
     final height = constraints.maxHeight;
@@ -122,9 +123,11 @@ class _BoardGeometry {
         .clamp(36.0, 130.0);
     final cardHeight = cardWidth * 1.48;
     final rowSpacing = isTabletLandscape ? 16.0 : 12.0;
-    // Top pad (12) + bottom pad (4) + cardHeight + rowSpacing
+    // Top pad (12) + bottom pad (4 or 8) + cardHeight + rowSpacing
+    final bottomPad = bottomPilesLayout ? 8.0 : 4.0;
     final tableauMaxHeight =
-        (height - 16.0 - cardHeight - rowSpacing).clamp(cardHeight, height);
+        (height - 12.0 - bottomPad - cardHeight - rowSpacing)
+            .clamp(cardHeight, height);
 
     return _BoardGeometry(
       boardWidth: boardWidth,
@@ -433,9 +436,72 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
         event.movedCards.isNotEmpty &&
         event.move.kind != MoveKind.recycleStock &&
         geo != null) {
-      final preBoard = state.undoHistory.length >= 2
-          ? state.undoHistory[state.undoHistory.length - 2]
-          : state.board;
+      if (event.reverseFrom != null && event.reverseTo != null) {
+        final preBoard = event.preBoard ?? state.board;
+        final fromRect = _resolveEndpointRect(
+          event.reverseFrom!,
+          board: preBoard,
+          drawMode: state.drawMode,
+          geo: geo,
+          scale: settings.cardScale,
+          leftHanded: settings.leftHanded,
+          movedCount: event.movedCards.length,
+          isSource: true,
+        );
+        final toRect = _resolveEndpointRect(
+          event.reverseTo!,
+          board: state.board,
+          drawMode: state.drawMode,
+          geo: geo,
+          scale: settings.cardScale,
+          leftHanded: settings.leftHanded,
+          movedCount: event.movedCards.length,
+          isSource: false,
+        );
+        if (fromRect != null && toRect != null) {
+          final fromUpStep = (event.reverseFrom!.kind ==
+                      PileEndpointKind.tableau &&
+                  event.reverseFrom!.index != null)
+              ? _computeTableauLayoutOffsets(
+                  cards: preBoard.tableau[event.reverseFrom!.index!],
+                  cardHeight: geo.cardHeight,
+                  maxColumnHeight: geo.tableauMaxHeight,
+                  cardScale: settings.cardScale,
+                ).upStep
+              : (geo.cardHeight * 0.30);
+          final toUpStep = (event.reverseTo!.kind ==
+                      PileEndpointKind.tableau &&
+                  event.reverseTo!.index != null)
+              ? _computeTableauLayoutOffsets(
+                  cards: state.board.tableau[event.reverseTo!.index!],
+                  cardHeight: geo.cardHeight,
+                  maxColumnHeight: geo.tableauMaxHeight,
+                  cardScale: settings.cardScale,
+                ).upStep
+              : fromUpStep;
+
+          _flightCards = event.movedCards;
+          _flightFromRect = fromRect;
+          _flightToRect = toRect;
+          _flightToRects = <Rect>[toRect];
+          _flightFromUpStep = fromUpStep;
+          _flightToUpStep = toUpStep;
+          _flightDestKind = switch (event.reverseTo!.kind) {
+            PileEndpointKind.tableau => MoveKind.tableauToTableau,
+            PileEndpointKind.foundation => MoveKind.tableauToFoundation,
+            PileEndpointKind.waste || PileEndpointKind.stock => null,
+          };
+          _flightDestPileIndex = event.reverseTo!.index;
+          _flightController.duration = ClearDeckTheme.autoFlightDuration;
+          _flightController.forward(from: 0.0);
+        }
+        return;
+      }
+
+      final preBoard = event.preBoard ??
+          (state.undoHistory.length >= 2
+              ? state.undoHistory[state.undoHistory.length - 2]
+              : state.board);
 
       final fromRect = _resolveMoveSourceRect(
         event.move,
@@ -529,6 +595,65 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     }
     final topLeft = targetObj.localToGlobal(Offset.zero, ancestor: overlayObj);
     return topLeft & expectedSize;
+  }
+
+  Rect? _resolveEndpointRect(
+    PileEndpoint endpoint, {
+    required BoardSnapshot board,
+    required DrawMode drawMode,
+    required _BoardGeometry geo,
+    required CardScale scale,
+    required bool leftHanded,
+    required int movedCount,
+    required bool isSource,
+  }) {
+    final cardSize = Size(geo.cardWidth, geo.cardHeight);
+    switch (endpoint.kind) {
+      case PileEndpointKind.stock:
+        return _localRectForKey(_stockKey, cardSize);
+      case PileEndpointKind.waste:
+        final slotSize =
+            Size(geo.cardWidth * 2 + geo.effectiveColGap, geo.cardHeight);
+        final wasteSlotRect = _localRectForKey(_wasteKey, slotSize);
+        if (wasteSlotRect == null) return null;
+        final visibleCount = drawMode == DrawMode.draw3
+            ? math.min(3, math.max(1, board.waste.length))
+            : 1;
+        final indexFromBottom = math.max(0, visibleCount - 1);
+        final dx = _wasteCardLeftOffset(
+          indexFromBottom: indexFromBottom,
+          visibleCount: visibleCount,
+          cardWidth: geo.cardWidth,
+          colGap: geo.effectiveColGap,
+          leftHanded: leftHanded,
+        );
+        return Rect.fromLTWH(
+          wasteSlotRect.left + dx,
+          wasteSlotRect.top,
+          geo.cardWidth,
+          geo.cardHeight,
+        );
+      case PileEndpointKind.foundation:
+        final idx = endpoint.index;
+        if (idx == null || idx < 0 || idx >= 4) return null;
+        return _localRectForKey(_foundationKeys[idx], cardSize);
+      case PileEndpointKind.tableau:
+        final col = endpoint.index;
+        if (col == null || col < 0 || col >= 7) return null;
+        final colRect = _localRectForKey(_tableauColKeys[col], cardSize);
+        if (colRect == null) return null;
+        final colCards = board.tableau[col];
+        final cardIdx =
+            (colCards.length - movedCount).clamp(0, colCards.length);
+        final layout = _computeTableauLayoutOffsets(
+          cards: colCards,
+          cardHeight: geo.cardHeight,
+          maxColumnHeight: geo.tableauMaxHeight,
+          cardScale: scale,
+        );
+        final dy = cardIdx < layout.tops.length ? layout.tops[cardIdx] : 0.0;
+        return colRect.shift(Offset(0, dy));
+    }
   }
 
   Rect? _resolveMoveSourceRect(
@@ -673,66 +798,182 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _showDeadEndDialog() async {
-    await showDialog<void>(
+    final theme = ClearDeckTheme.fromId(
+      widget.settingsController.settings.tableTheme,
+    );
+    await showGeneralDialog<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text(AppStrings.deadEndTitle),
-        content: const Text(AppStrings.deadEndBody),
-        actions: <Widget>[
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+      barrierDismissible: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      barrierColor: Colors.black54,
+      transitionDuration: const Duration(milliseconds: 340),
+      pageBuilder: (ctx, animation, secondaryAnimation) {
+        return AlertDialog(
+          key: const Key('dead_end_dialog'),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(24),
+          ),
+          titlePadding: const EdgeInsets.fromLTRB(24, 24, 24, 8),
+          contentPadding: const EdgeInsets.fromLTRB(24, 4, 24, 20),
+          actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          title: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              FilledButton.icon(
-                style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
-                onPressed: () async {
-                  final messenger = ScaffoldMessenger.of(context);
-                  Navigator.of(ctx).pop();
-                  final ok = await widget.gameController.smartRewind();
-                  if (!ok && mounted) {
-                    messenger.showSnackBar(
-                      const SnackBar(
-                        content: Text(
-                          'Earlier moves in this random deal were also unsolvable. Try Replay or New Deal.',
-                        ),
-                      ),
-                    );
-                  }
+              TweenAnimationBuilder<double>(
+                tween: Tween<double>(begin: 0.0, end: 1.0),
+                duration: const Duration(milliseconds: 520),
+                curve: Curves.elasticOut,
+                builder: (context, value, child) {
+                  final tilt = math.sin(value * math.pi) * -0.08;
+                  return Transform.scale(
+                    scale: 0.72 + 0.28 * value,
+                    child: Transform.rotate(
+                      angle: tilt,
+                      child: child,
+                    ),
+                  );
                 },
-                icon: const Icon(Icons.fast_rewind_rounded, size: 18),
-                label: const Text(AppStrings.smartRewindButton),
+                child: Container(
+                  width: 56,
+                  height: 56,
+                  decoration: BoxDecoration(
+                    color: theme.goldTrim.withValues(alpha: 0.16),
+                    shape: BoxShape.circle,
+                    border: Border.all(
+                      color: theme.goldTrim.withValues(alpha: 0.45),
+                      width: 1.5,
+                    ),
+                  ),
+                  child: Icon(
+                    Icons.sentiment_dissatisfied_rounded,
+                    size: 30,
+                    color: theme.sheetAccent,
+                  ),
+                ),
               ),
-              const SizedBox(height: 8),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-                onPressed: () async {
-                  Navigator.of(ctx).pop();
-                  await widget.gameController.replaySameDeal();
-                },
-                child: const Text(AppStrings.replayDealButton),
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: theme.goldTrim.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  AppStrings.deadEndEyebrow,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: 0.4,
+                    color: theme.sheetSecondary,
+                  ),
+                ),
               ),
-              const SizedBox(height: 8),
-              OutlinedButton(
-                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
-                onPressed: () async {
-                  Navigator.of(ctx).pop();
-                  await widget.gameController.startNewDeal();
-                },
-                child: const Text(AppStrings.newDealButton),
-              ),
-              const SizedBox(height: 4),
-              TextButton(
-                style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
-                onPressed: () {
-                  widget.gameController.dismissDeadEndDialog();
-                  Navigator.of(ctx).pop();
-                },
-                child: const Text(AppStrings.dismissButton),
+              const SizedBox(height: 10),
+              const Text(
+                AppStrings.deadEndTitle,
+                textAlign: TextAlign.center,
               ),
             ],
           ),
-        ],
-      ),
+          content: const Text(
+            AppStrings.deadEndBody,
+            textAlign: TextAlign.center,
+          ),
+          actions: <Widget>[
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                FilledButton.icon(
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+                  onPressed: () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    Navigator.of(ctx).pop();
+                    final ok = await widget.gameController.smartRewind();
+                    if (!ok && mounted) {
+                      messenger.showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Earlier moves in this random deal were also unsolvable. Try Replay or New Deal.',
+                          ),
+                        ),
+                      );
+                    }
+                  },
+                  icon: const Icon(Icons.fast_rewind_rounded, size: 18),
+                  label: const Text(AppStrings.smartRewindButton),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 48),
+                  ),
+                  onPressed: () async {
+                    Navigator.of(ctx).pop();
+                    await widget.gameController.replaySameDeal();
+                  },
+                  child: const Text(AppStrings.replayDealButton),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 48),
+                  ),
+                  onPressed: () async {
+                    Navigator.of(ctx).pop();
+                    await widget.gameController.startNewDeal();
+                  },
+                  child: const Text(AppStrings.newDealButton),
+                ),
+                const SizedBox(height: 4),
+                TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+                  onPressed: () {
+                    widget.gameController.dismissDeadEndDialog();
+                    Navigator.of(ctx).pop();
+                  },
+                  child: const Text(AppStrings.dismissButton),
+                ),
+              ],
+            ),
+          ],
+        );
+      },
+      transitionBuilder: (ctx, animation, secondaryAnimation, child) {
+        final fade = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOut,
+        );
+        final scale = Tween<double>(begin: 0.90, end: 1.0).animate(
+          CurvedAnimation(
+            parent: animation,
+            curve: Curves.easeOutBack,
+            reverseCurve: Curves.easeIn,
+          ),
+        );
+        final slide = Tween<Offset>(
+          begin: const Offset(0, 0.04),
+          end: Offset.zero,
+        ).animate(
+          CurvedAnimation(
+            parent: animation,
+            curve: ClearDeckTheme.motionCurve,
+          ),
+        );
+        return FadeTransition(
+          opacity: fade,
+          child: SlideTransition(
+            position: slide,
+            child: ScaleTransition(
+              scale: scale,
+              child: child,
+            ),
+          ),
+        );
+      },
     );
     _deadEndModalOpen = false;
     widget.gameController.dismissDeadEndDialog();
@@ -1068,6 +1309,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                                   final geo = _BoardGeometry.compute(
                                     constraints,
                                     shortestSide: shortestSide,
+                                    bottomPilesLayout:
+                                        settings.bottomPilesLayout,
                                   );
                                   _lastGeometry = geo;
                                   return _PlayableBoardArea(
@@ -1135,7 +1378,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                               Positioned(
                                 left: 16,
                                 right: 16,
-                                bottom: 12,
+                                top: settings.bottomPilesLayout ? 12 : null,
+                                bottom: settings.bottomPilesLayout ? null : 12,
                                 child: Center(
                                   child: FilledButton.icon(
                                     style: FilledButton.styleFrom(
@@ -1180,7 +1424,12 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                                   colGap:
                                       _lastGeometry?.effectiveColGap ?? 4.0,
                                   boardWidth: _lastGeometry?.boardWidth,
-                                  topOffset: 12.0,
+                                  topOffset: settings.bottomPilesLayout
+                                      ? (12.0 +
+                                          (_lastGeometry?.tableauMaxHeight ??
+                                              0.0) +
+                                          (_lastGeometry?.rowSpacing ?? 12.0))
+                                      : 12.0,
                                   foundations: state.board.foundations,
                                   onFoundationRemainingChanged: (counts) {
                                     if (!mounted ||
@@ -1828,94 +2077,103 @@ class _PlayableBoardArea extends StatelessWidget {
   Widget build(BuildContext context) {
     final isFlying = flightAnimation.isAnimating;
 
+    final pilesRow = _TopPilesRow(
+      board: state.board,
+      drawMode: state.drawMode,
+      cardWidth: geometry.cardWidth,
+      cardHeight: geometry.cardHeight,
+      colGap: geometry.effectiveColGap,
+      theme: theme,
+      fourColorDeck: settings.fourColorDeck,
+      cardScale: settings.cardScale,
+      deckFaceStyle: settings.deckFaceStyle,
+      cardBackStyle: settings.cardBackStyle,
+      leftHanded: settings.leftHanded,
+      hintMove: hintMove,
+      controller: controller,
+      stockKey: stockKey,
+      wasteKey: wasteKey,
+      foundationKeys: foundationKeys,
+      hideWasteCount: (isFlying && flightDestKind == MoveKind.drawStock)
+          ? flightHideCount
+          : 0,
+      hiddenFoundationIndex: (isFlying &&
+              (flightDestKind == MoveKind.wasteToFoundation ||
+                  flightDestKind == MoveKind.tableauToFoundation))
+          ? flightDestPileIndex
+          : null,
+      shimmerController: shimmerController,
+      shimmerFoundationIndex: shimmerFoundationIndex,
+      cascadeRemainingCounts: cascadeRemainingCounts,
+    );
+
+    final tableauRow = Expanded(
+      child: LayoutBuilder(
+        builder: (context, tableauConstraints) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: List<Widget>.generate(7, (colIdx) {
+              final hideTopCount = (isFlying &&
+                      (flightDestKind == MoveKind.wasteToTableau ||
+                          flightDestKind == MoveKind.tableauToTableau ||
+                          flightDestKind == MoveKind.foundationToTableau) &&
+                      flightDestPileIndex == colIdx)
+                  ? flightHideCount
+                  : 0;
+              return RepaintBoundary(
+                child: _TableauColumnWidget(
+                  key: tableauColKeys[colIdx],
+                  colIndex: colIdx,
+                  cards: state.board.tableau[colIdx],
+                  cardWidth: geometry.cardWidth,
+                  cardHeight: geometry.cardHeight,
+                  maxColumnHeight: tableauConstraints.maxHeight,
+                  theme: theme,
+                  fourColorDeck: settings.fourColorDeck,
+                  cardScale: settings.cardScale,
+                  deckFaceStyle: settings.deckFaceStyle,
+                  cardBackStyle: settings.cardBackStyle,
+                  hintMove: hintMove,
+                  controller: controller,
+                  hideTopCount: hideTopCount,
+                  flipController: flipController,
+                  flipCardIndex: flipColIndex == colIdx ? flipCardIndex : null,
+                  draggingStartIdx: draggingTableauCol == colIdx
+                      ? draggingTableauStartIdx
+                      : null,
+                  onDragStarted: (startIdx) =>
+                      onTableauDragStarted(colIdx, startIdx),
+                  onDragFinished: onTableauDragFinished,
+                ),
+              );
+            }),
+          );
+        },
+      ),
+    );
+
     return Center(
       child: SizedBox(
         width: geometry.boardWidth,
         height: containerHeight,
         child: Padding(
-          padding: const EdgeInsets.only(top: 12, bottom: 4),
+          padding: EdgeInsets.only(
+            top: 12,
+            bottom: settings.bottomPilesLayout ? 8 : 4,
+          ),
           child: Column(
-            children: <Widget>[
-              _TopPilesRow(
-                board: state.board,
-                drawMode: state.drawMode,
-                cardWidth: geometry.cardWidth,
-                cardHeight: geometry.cardHeight,
-                colGap: geometry.effectiveColGap,
-                theme: theme,
-                fourColorDeck: settings.fourColorDeck,
-                cardScale: settings.cardScale,
-                deckFaceStyle: settings.deckFaceStyle,
-                cardBackStyle: settings.cardBackStyle,
-                leftHanded: settings.leftHanded,
-                hintMove: hintMove,
-                controller: controller,
-                stockKey: stockKey,
-                wasteKey: wasteKey,
-                foundationKeys: foundationKeys,
-                hideWasteCount:
-                    (isFlying && flightDestKind == MoveKind.drawStock)
-                        ? flightHideCount
-                        : 0,
-                hiddenFoundationIndex: (isFlying &&
-                        (flightDestKind == MoveKind.wasteToFoundation ||
-                            flightDestKind == MoveKind.tableauToFoundation))
-                    ? flightDestPileIndex
-                    : null,
-                shimmerController: shimmerController,
-                shimmerFoundationIndex: shimmerFoundationIndex,
-                cascadeRemainingCounts: cascadeRemainingCounts,
-              ),
-              SizedBox(height: geometry.rowSpacing),
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, tableauConstraints) {
-                    return Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: List<Widget>.generate(7, (colIdx) {
-                        final hideTopCount = (isFlying &&
-                                (flightDestKind == MoveKind.wasteToTableau ||
-                                    flightDestKind ==
-                                        MoveKind.tableauToTableau ||
-                                    flightDestKind ==
-                                        MoveKind.foundationToTableau) &&
-                                flightDestPileIndex == colIdx)
-                            ? flightHideCount
-                            : 0;
-                        return RepaintBoundary(
-                          child: _TableauColumnWidget(
-                            key: tableauColKeys[colIdx],
-                            colIndex: colIdx,
-                            cards: state.board.tableau[colIdx],
-                            cardWidth: geometry.cardWidth,
-                            cardHeight: geometry.cardHeight,
-                            maxColumnHeight: tableauConstraints.maxHeight,
-                            theme: theme,
-                            fourColorDeck: settings.fourColorDeck,
-                            cardScale: settings.cardScale,
-                            deckFaceStyle: settings.deckFaceStyle,
-                            cardBackStyle: settings.cardBackStyle,
-                            hintMove: hintMove,
-                            controller: controller,
-                            hideTopCount: hideTopCount,
-                            flipController: flipController,
-                            flipCardIndex:
-                                flipColIndex == colIdx ? flipCardIndex : null,
-                            draggingStartIdx: draggingTableauCol == colIdx
-                                ? draggingTableauStartIdx
-                                : null,
-                            onDragStarted: (startIdx) =>
-                                onTableauDragStarted(colIdx, startIdx),
-                            onDragFinished: onTableauDragFinished,
-                          ),
-                        );
-                      }),
-                    );
-                  },
-                ),
-              ),
-            ],
+            children: settings.bottomPilesLayout
+                ? <Widget>[
+                    tableauRow,
+                    SizedBox(height: geometry.rowSpacing),
+                    pilesRow,
+                  ]
+                : <Widget>[
+                    pilesRow,
+                    SizedBox(height: geometry.rowSpacing),
+                    tableauRow,
+                  ],
           ),
         ),
       ),

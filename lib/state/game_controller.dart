@@ -13,6 +13,15 @@ import 'quest_controller.dart';
 import 'settings_controller.dart';
 import 'stats_controller.dart';
 
+enum PileEndpointKind { stock, waste, foundation, tableau }
+
+class PileEndpoint {
+  const PileEndpoint(this.kind, [this.index]);
+
+  final PileEndpointKind kind;
+  final int? index;
+}
+
 /// Visual transition payload emitted after a move so the UI can animate
 /// card flight, 3D tableau flips, and foundation gold shimmers smoothly.
 class MoveVisualEvent {
@@ -25,6 +34,9 @@ class MoveVisualEvent {
     this.revealedTableauCol,
     this.revealedCardIndex,
     this.landedFoundationIndex,
+    this.preBoard,
+    this.reverseFrom,
+    this.reverseTo,
   });
 
   final int sequenceId;
@@ -35,6 +47,9 @@ class MoveVisualEvent {
   final int? revealedTableauCol;
   final int? revealedCardIndex;
   final int? landedFoundationIndex;
+  final BoardSnapshot? preBoard;
+  final PileEndpoint? reverseFrom;
+  final PileEndpoint? reverseTo;
 }
 
 /// Orchestrates active Klondike gameplay, move persistence, hints,
@@ -50,6 +65,9 @@ class GameController extends ChangeNotifier {
     this.quests,
     this.review = const NoopReviewService(),
     this.reviewPromptDelay = const Duration(milliseconds: 1200),
+    this.deadEndPromptDelay = const Duration(milliseconds: 750),
+    this.rewindStepDelay = const Duration(milliseconds: 95),
+    this.enableProactiveDeadEndPrompt = true,
     DateTime Function()? clock,
   }) : _clock = clock ?? DateTime.now;
 
@@ -62,6 +80,9 @@ class GameController extends ChangeNotifier {
   final QuestController? quests;
   final ReviewService review;
   final Duration reviewPromptDelay;
+  final Duration deadEndPromptDelay;
+  final Duration rewindStepDelay;
+  final bool enableProactiveDeadEndPrompt;
   final DateTime Function() _clock;
   bool _isDisposed = false;
 
@@ -75,7 +96,9 @@ class GameController extends ChangeNotifier {
   MoveVisualEvent? _lastVisualEvent;
   int _visualSeq = 0;
   bool _deadEndDialogVisible = false;
+  bool _deadEndAutoPromptDismissed = false;
   bool _isAutoCompleting = false;
+  bool _isRewinding = false;
   bool _isLifecyclePaused = false;
   int _consecutiveStockCycles = 0;
   bool _usedHintThisHand = false;
@@ -86,6 +109,7 @@ class GameController extends ChangeNotifier {
   Timer? _clockTimer;
   Timer? _autoCompleteTimer;
   Timer? _saveDebounceTimer;
+  Timer? _deadEndPromptTimer;
   bool _hasPendingSave = false;
 
   /// Isolated elapsed-time publisher so 1-second timer ticks only rebuild the
@@ -99,6 +123,7 @@ class GameController extends ChangeNotifier {
   MoveVisualEvent? get lastVisualEvent => _lastVisualEvent;
   bool get deadEndDialogVisible => _deadEndDialogVisible;
   bool get isAutoCompleting => _isAutoCompleting;
+  bool get isRewinding => _isRewinding;
   int get invalidMoveAttempts => _invalidMoveAttempts;
   bool get tutorialOfferVisible => _tutorialOfferVisible;
   AudioService get audio => _audio;
@@ -210,11 +235,13 @@ class GameController extends ChangeNotifier {
     bool countAbandonedStreak = true,
   }) async {
     _cancelAutoComplete();
+    _cancelDeadEndPromptTimer();
     _saveDebounceTimer?.cancel();
     _hasPendingSave = false;
     _activeHint = null;
     _lastVisualEvent = null;
     _deadEndDialogVisible = false;
+    _deadEndAutoPromptDismissed = false;
     _consecutiveStockCycles = 0;
     _usedHintThisHand = false;
     _usedUndoThisHand = false;
@@ -274,11 +301,13 @@ class GameController extends ChangeNotifier {
   /// Starts a deterministic offline Daily Challenge for [date].
   Future<void> startDailyDeal(DateTime date) async {
     _cancelAutoComplete();
+    _cancelDeadEndPromptTimer();
     _saveDebounceTimer?.cancel();
     _hasPendingSave = false;
     _activeHint = null;
     _lastVisualEvent = null;
     _deadEndDialogVisible = false;
+    _deadEndAutoPromptDismissed = false;
     _consecutiveStockCycles = 0;
     _usedHintThisHand = false;
     _usedUndoThisHand = false;
@@ -318,11 +347,13 @@ class GameController extends ChangeNotifier {
     final current = _state;
     if (current == null) return;
     _cancelAutoComplete();
+    _cancelDeadEndPromptTimer();
     _saveDebounceTimer?.cancel();
     _hasPendingSave = false;
     _activeHint = null;
     _lastVisualEvent = null;
     _deadEndDialogVisible = false;
+    _deadEndAutoPromptDismissed = false;
     _consecutiveStockCycles = 0;
     _usedHintThisHand = false;
     _usedUndoThisHand = false;
@@ -351,14 +382,18 @@ class GameController extends ChangeNotifier {
   }
 
   Future<void> tapStock() async {
-    if (_state == null || _state!.isWon || _isAutoCompleting) return;
+    if (_state == null || _state!.isWon || _isAutoCompleting || _isRewinding) {
+      return;
+    }
     final move = TapResolver.resolveStockTap(_state!.board, _state!.drawMode);
     if (move == null) return;
     await performMove(move);
   }
 
   Future<bool> tapWaste() async {
-    if (_state == null || _state!.isWon || _isAutoCompleting) return false;
+    if (_state == null || _state!.isWon || _isAutoCompleting || _isRewinding) {
+      return false;
+    }
     final move = TapResolver.resolveWasteTap(_state!.board);
     if (move == null) {
       if (_state!.board.waste.isNotEmpty) {
@@ -371,7 +406,9 @@ class GameController extends ChangeNotifier {
   }
 
   Future<bool> tapTableauCard(int colIndex, int cardIndex) async {
-    if (_state == null || _state!.isWon || _isAutoCompleting) return false;
+    if (_state == null || _state!.isWon || _isAutoCompleting || _isRewinding) {
+      return false;
+    }
     final move = TapResolver.resolveTableauTap(
       _state!.board,
       colIndex,
@@ -396,7 +433,9 @@ class GameController extends ChangeNotifier {
   }
 
   Future<bool> tapFoundation(int foundationIndex) async {
-    if (_state == null || _state!.isWon || _isAutoCompleting) return false;
+    if (_state == null || _state!.isWon || _isAutoCompleting || _isRewinding) {
+      return false;
+    }
     final move = TapResolver.resolveFoundationTap(
       _state!.board,
       foundationIndex,
@@ -572,6 +611,9 @@ class GameController extends ChangeNotifier {
 
     if (!won && !_isAutoCompleting) {
       _scheduleDebouncedSave();
+      _scheduleProactiveDeadEndCheck();
+    } else {
+      _cancelDeadEndPromptTimer();
     }
 
     if (!wasStarted) {
@@ -640,14 +682,17 @@ class GameController extends ChangeNotifier {
     if (current == null ||
         !current.canUndo ||
         current.isWon ||
-        _isAutoCompleting) {
+        _isAutoCompleting ||
+        _isRewinding) {
       return;
     }
 
+    _cancelDeadEndPromptTimer();
     _activeHint = null;
     _resetMistakeTracking();
     _lastVisualEvent = null;
     _deadEndDialogVisible = false;
+    _deadEndAutoPromptDismissed = false;
     _usedUndoThisHand = true;
     final nextHistory = current.undoHistory.sublist(
       0,
@@ -669,7 +714,13 @@ class GameController extends ChangeNotifier {
 
   void requestHint() {
     final current = _state;
-    if (current == null || current.isWon || _isAutoCompleting) return;
+    if (current == null ||
+        current.isWon ||
+        _isAutoCompleting ||
+        _isRewinding) {
+      return;
+    }
+    _cancelDeadEndPromptTimer();
 
     final result = HintEngine.findSmartHint(
       current.board,
@@ -699,6 +750,8 @@ class GameController extends ChangeNotifier {
   }
 
   void dismissDeadEndDialog() {
+    _cancelDeadEndPromptTimer();
+    _deadEndAutoPromptDismissed = true;
     if (!_deadEndDialogVisible) return;
     _deadEndDialogVisible = false;
     notifyListeners();
@@ -714,14 +767,19 @@ class GameController extends ChangeNotifier {
   /// checkpoint so the player doesn't have to hammer Undo repeatedly.
   Future<bool> smartRewind() async {
     final current = _state;
-    if (current == null || current.undoHistory.length <= 1) {
+    if (current == null ||
+        current.undoHistory.length <= 1 ||
+        _isRewinding ||
+        _isAutoCompleting) {
       return false;
     }
 
+    _cancelDeadEndPromptTimer();
     _activeHint = null;
     _resetMistakeTracking();
     _lastVisualEvent = null;
     _deadEndDialogVisible = false;
+    _deadEndAutoPromptDismissed = false;
 
     int? targetIndex;
     for (var i = current.undoHistory.length - 2; i >= 0; i--) {
@@ -740,26 +798,221 @@ class GameController extends ChangeNotifier {
       return false;
     }
 
-    final rewoundHistory = current.undoHistory.sublist(0, targetIndex + 1);
-    _state = current.copyWith(
-      board: rewoundHistory.last,
-      undoHistory: rewoundHistory,
+    final totalSteps = current.undoHistory.length - 1 - targetIndex;
+    if (totalSteps <= 0) {
+      return false;
+    }
+
+    _isRewinding = true;
+    final stepDelay = totalSteps > 10 && rewindStepDelay > Duration.zero
+        ? const Duration(milliseconds: 55)
+        : rewindStepDelay;
+
+    for (var i = current.undoHistory.length - 1; i > targetIndex; i--) {
+      if (_isDisposed) {
+        _isRewinding = false;
+        return false;
+      }
+      final fromBoard = current.undoHistory[i];
+      final toBoard = current.undoHistory[i - 1];
+      final reverseSpec = _inferReverseVisualStep(fromBoard, toBoard);
+
+      _visualSeq++;
+      _lastVisualEvent = reverseSpec == null
+          ? null
+          : MoveVisualEvent(
+              sequenceId: _visualSeq,
+              move: reverseSpec.move,
+              movedCards: reverseSpec.movedCards,
+              isDragMove: false,
+              isAutoCompleting: true,
+              preBoard: fromBoard,
+              reverseFrom: reverseSpec.from,
+              reverseTo: reverseSpec.to,
+            );
+
+      _state = _state!.copyWith(
+        board: toBoard,
+        undoHistory: current.undoHistory.sublist(0, i),
+        lastKnownSolvableHistoryIndex: i - 1 == targetIndex ? targetIndex : null,
+      );
+
+      if (i.isEven || totalSteps <= 6) {
+        _audio.playCardFlip();
+      } else {
+        _audio.playCardMove();
+      }
+      notifyListeners();
+
+      if (i > targetIndex + 1 && stepDelay > Duration.zero) {
+        await Future<void>.delayed(stepDelay);
+      }
+    }
+
+    if (_isDisposed) {
+      _isRewinding = false;
+      return false;
+    }
+
+    _isRewinding = false;
+    _state = _state!.copyWith(
       lastKnownSolvableHistoryIndex: targetIndex,
     );
     _consecutiveStockCycles = 0;
     _usedUndoThisHand = true;
 
-    _audio.playCardFlip();
     notifyListeners();
     await _flushPendingSave(force: true);
     _analytics.logEvent('smart_rewind_used', <String, Object?>{
       'restored_index': targetIndex,
+      'steps': totalSteps,
     });
     return true;
   }
 
+  ({
+    SolitaireMove move,
+    List<PlayingCard> movedCards,
+    PileEndpoint from,
+    PileEndpoint to,
+  })? _inferReverseVisualStep(
+    BoardSnapshot fromBoard,
+    BoardSnapshot toBoard,
+  ) {
+    // 1. Reverse of drawStock (waste shrunk, stock grew)
+    if (fromBoard.waste.length > toBoard.waste.length &&
+        fromBoard.stock.length < toBoard.stock.length) {
+      final count = fromBoard.waste.length - toBoard.waste.length;
+      final cards = fromBoard.waste
+          .sublist(fromBoard.waste.length - count)
+          .map((c) => c.copyWith(isFaceUp: true))
+          .toList(growable: false);
+      return (
+        move: const SolitaireMove(kind: MoveKind.drawStock),
+        movedCards: cards,
+        from: const PileEndpoint(PileEndpointKind.waste),
+        to: const PileEndpoint(PileEndpointKind.stock),
+      );
+    }
+
+    // 2. Reverse of recycleStock (stock shrunk, waste grew)
+    if (fromBoard.stock.length > toBoard.stock.length &&
+        fromBoard.waste.isEmpty &&
+        toBoard.waste.isNotEmpty) {
+      final count = math.min(3, toBoard.waste.length);
+      final cards = toBoard.waste
+          .sublist(toBoard.waste.length - count)
+          .map((c) => c.copyWith(isFaceUp: true))
+          .toList(growable: false);
+      return (
+        move: const SolitaireMove(kind: MoveKind.drawStock),
+        movedCards: cards,
+        from: const PileEndpoint(PileEndpointKind.stock),
+        to: const PileEndpoint(PileEndpointKind.waste),
+      );
+    }
+
+    // 3. Reverse of foundation placement (foundation shrunk)
+    for (var f = 0; f < 4; f++) {
+      if (fromBoard.foundations[f].length > toBoard.foundations[f].length) {
+        final card = fromBoard.foundations[f].last;
+        if (toBoard.waste.length > fromBoard.waste.length) {
+          return (
+            move: SolitaireMove(
+              kind: MoveKind.wasteToFoundation,
+              toPileIndex: f,
+            ),
+            movedCards: <PlayingCard>[card],
+            from: PileEndpoint(PileEndpointKind.foundation, f),
+            to: const PileEndpoint(PileEndpointKind.waste),
+          );
+        }
+        for (var c = 0; c < 7; c++) {
+          if (toBoard.tableau[c].length > fromBoard.tableau[c].length) {
+            return (
+              move: SolitaireMove(
+                kind: MoveKind.foundationToTableau,
+                fromPileIndex: f,
+                toPileIndex: c,
+              ),
+              movedCards: <PlayingCard>[card],
+              from: PileEndpoint(PileEndpointKind.foundation, f),
+              to: PileEndpoint(PileEndpointKind.tableau, c),
+            );
+          }
+        }
+      }
+      if (fromBoard.foundations[f].length < toBoard.foundations[f].length) {
+        for (var c = 0; c < 7; c++) {
+          if (fromBoard.tableau[c].length > toBoard.tableau[c].length) {
+            final card = fromBoard.tableau[c].last;
+            return (
+              move: SolitaireMove(
+                kind: MoveKind.tableauToFoundation,
+                fromPileIndex: c,
+                toPileIndex: f,
+              ),
+              movedCards: <PlayingCard>[card],
+              from: PileEndpoint(PileEndpointKind.tableau, c),
+              to: PileEndpoint(PileEndpointKind.foundation, f),
+            );
+          }
+        }
+      }
+    }
+
+    // 4. Reverse of wasteToTableau (waste grew, tableau shrunk)
+    if (toBoard.waste.length > fromBoard.waste.length) {
+      for (var c = 0; c < 7; c++) {
+        if (fromBoard.tableau[c].length > toBoard.tableau[c].length) {
+          final card = fromBoard.tableau[c].last;
+          return (
+            move: SolitaireMove(
+              kind: MoveKind.wasteToTableau,
+              toPileIndex: c,
+            ),
+            movedCards: <PlayingCard>[card],
+            from: PileEndpoint(PileEndpointKind.tableau, c),
+            to: const PileEndpoint(PileEndpointKind.waste),
+          );
+        }
+      }
+    }
+
+    // 5. Reverse of tableauToTableau
+    int? grownCol;
+    int? shrunkCol;
+    for (var c = 0; c < 7; c++) {
+      if (toBoard.tableau[c].length > fromBoard.tableau[c].length) {
+        grownCol = c;
+      } else if (toBoard.tableau[c].length < fromBoard.tableau[c].length) {
+        shrunkCol = c;
+      }
+    }
+    if (grownCol != null && shrunkCol != null) {
+      final count =
+          fromBoard.tableau[shrunkCol].length - toBoard.tableau[shrunkCol].length;
+      final cards = fromBoard.tableau[shrunkCol]
+          .sublist(fromBoard.tableau[shrunkCol].length - count);
+      return (
+        move: SolitaireMove(
+          kind: MoveKind.tableauToTableau,
+          fromPileIndex: shrunkCol,
+          toPileIndex: grownCol,
+          cardCount: count,
+        ),
+        movedCards: cards,
+        from: PileEndpoint(PileEndpointKind.tableau, shrunkCol),
+        to: PileEndpoint(PileEndpointKind.tableau, grownCol),
+      );
+    }
+
+    return null;
+  }
+
   void triggerAutoComplete() {
     if (!canAutoComplete) return;
+    _cancelDeadEndPromptTimer();
     _isAutoCompleting = true;
     _activeHint = null;
     _resetMistakeTracking();
@@ -892,6 +1145,66 @@ class GameController extends ChangeNotifier {
     });
   }
 
+  void _cancelDeadEndPromptTimer() {
+    _deadEndPromptTimer?.cancel();
+    _deadEndPromptTimer = null;
+  }
+
+  void _scheduleProactiveDeadEndCheck() {
+    _cancelDeadEndPromptTimer();
+    if (!enableProactiveDeadEndPrompt) return;
+    final current = _state;
+    if (_isDisposed ||
+        current == null ||
+        current.isWon ||
+        _isAutoCompleting ||
+        canAutoComplete ||
+        _deadEndDialogVisible ||
+        _tutorialOfferVisible) {
+      return;
+    }
+
+    final result = HintEngine.findSmartHint(
+      current.board,
+      current.drawMode,
+      consecutiveStockCycles: _consecutiveStockCycles,
+    );
+
+    if (!result.isDeadEnd) {
+      _deadEndAutoPromptDismissed = false;
+      return;
+    }
+
+    if (_deadEndAutoPromptDismissed) return;
+
+    _deadEndPromptTimer = Timer(deadEndPromptDelay, () {
+      _deadEndPromptTimer = null;
+      final active = _state;
+      if (_isDisposed ||
+          active == null ||
+          active.isWon ||
+          _isAutoCompleting ||
+          canAutoComplete ||
+          _deadEndDialogVisible ||
+          _tutorialOfferVisible) {
+        return;
+      }
+      final recheck = HintEngine.findSmartHint(
+        active.board,
+        active.drawMode,
+        consecutiveStockCycles: _consecutiveStockCycles,
+      );
+      if (!recheck.isDeadEnd) return;
+
+      _activeHint = null;
+      _deadEndDialogVisible = true;
+      _analytics.logEvent('dead_end_auto_prompted', <String, Object?>{
+        'moves': active.movesCount,
+      });
+      notifyListeners();
+    });
+  }
+
   void _cancelAutoComplete() {
     _autoCompleteTimer?.cancel();
     _autoCompleteTimer = null;
@@ -904,6 +1217,7 @@ class GameController extends ChangeNotifier {
     _clockTimer?.cancel();
     _autoCompleteTimer?.cancel();
     _saveDebounceTimer?.cancel();
+    _deadEndPromptTimer?.cancel();
     elapsedSecondsNotifier.dispose();
     super.dispose();
   }

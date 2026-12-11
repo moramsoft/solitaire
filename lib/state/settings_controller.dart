@@ -14,6 +14,7 @@ class AppSettings {
     this.fourColorDeck = false,
     this.cardScale = CardScale.large,
     this.leftHanded = false,
+    this.bottomPilesLayout = false,
     this.tableTheme = TableThemeId.heritageGreen,
     this.deckFaceStyle = DeckFaceStyle.americanHeritage,
     this.cardBackStyle = CardBackStyle.crimsonLattice,
@@ -31,6 +32,7 @@ class AppSettings {
   final bool fourColorDeck;
   final CardScale cardScale;
   final bool leftHanded;
+  final bool bottomPilesLayout;
   final TableThemeId tableTheme;
   final DeckFaceStyle deckFaceStyle;
   final CardBackStyle cardBackStyle;
@@ -48,6 +50,7 @@ class AppSettings {
     bool? fourColorDeck,
     CardScale? cardScale,
     bool? leftHanded,
+    bool? bottomPilesLayout,
     TableThemeId? tableTheme,
     DeckFaceStyle? deckFaceStyle,
     CardBackStyle? cardBackStyle,
@@ -65,6 +68,7 @@ class AppSettings {
       fourColorDeck: fourColorDeck ?? this.fourColorDeck,
       cardScale: cardScale ?? this.cardScale,
       leftHanded: leftHanded ?? this.leftHanded,
+      bottomPilesLayout: bottomPilesLayout ?? this.bottomPilesLayout,
       tableTheme: tableTheme ?? this.tableTheme,
       deckFaceStyle: deckFaceStyle ?? this.deckFaceStyle,
       cardBackStyle: cardBackStyle ?? this.cardBackStyle,
@@ -87,6 +91,7 @@ class AppSettings {
       'fourColorDeck': fourColorDeck,
       'cardScale': cardScale.name,
       'leftHanded': leftHanded,
+      'bottomPilesLayout': bottomPilesLayout,
       'tableTheme': tableTheme.name,
       'deckFaceStyle': deckFaceStyle.name,
       'cardBackStyle': cardBackStyle.name,
@@ -120,6 +125,7 @@ class AppSettings {
         CardScale.large,
       ),
       leftHanded: json['leftHanded'] as bool? ?? false,
+      bottomPilesLayout: json['bottomPilesLayout'] as bool? ?? false,
       tableTheme: TableThemeId.parseOrFallback(json['tableTheme'] as String?),
       deckFaceStyle: _enumByName(
         DeckFaceStyle.values,
@@ -202,6 +208,9 @@ class SettingsController extends ChangeNotifier {
 
   Future<void> setLeftHanded(bool leftHanded) =>
       updateSettings(_settings.copyWith(leftHanded: leftHanded));
+
+  Future<void> setBottomPilesLayout(bool bottomPilesLayout) =>
+      updateSettings(_settings.copyWith(bottomPilesLayout: bottomPilesLayout));
 
   Future<void> setTableTheme(TableThemeId themeId) =>
       updateSettings(_settings.copyWith(tableTheme: themeId));
